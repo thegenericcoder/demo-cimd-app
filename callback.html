@@ -27,6 +27,7 @@
   <div id="out"><p class="muted">Completing token exchange…</p></div>
   <script type="module">
     const PKCE_KEY = 'cimd-demo-pkce';
+    const EXCHANGE_KEY = 'cimd-demo-exchange';
     const out = document.getElementById('out');
 
     function esc(s) {
@@ -63,25 +64,37 @@
       out.innerHTML = html;
     }
 
+    /** Drop code from the address bar so a refresh cannot re-POST a spent (or masked) code. */
+    function scrubCodeFromUrl() {
+      if (!window.history.replaceState) return;
+      const clean = new URL(window.location.href);
+      if (!clean.searchParams.has('code')) return;
+      clean.searchParams.delete('code');
+      window.history.replaceState({}, '', clean.toString());
+    }
+
     const params = new URLSearchParams(window.location.search);
     const oauthErr = params.get('error');
     const oauthDesc = params.get('error_description') || '';
     const code = params.get('code') || '';
     const state = params.get('state') || '';
 
-    // Mask code in the address bar once we have it in memory.
-    if (code && window.history.replaceState) {
-      const clean = new URL(window.location.href);
-      clean.searchParams.set('code', maskSecret(code));
-      window.history.replaceState({}, '', clean.toString());
-    }
-
     if (oauthErr) {
+      scrubCodeFromUrl();
       show(
         `<p>Error: <code>${esc(oauthErr)}</code></p><pre>${esc(oauthDesc)}</pre>`,
       );
     } else if (!code) {
-      show('<p>No authorization code in the callback.</p>');
+      show(
+        `<p>No authorization code in the callback.</p>
+         <p class="muted">If you refreshed this page, start again from the demo home — codes are single-use.</p>`,
+      );
+    } else if (sessionStorage.getItem(EXCHANGE_KEY) === code) {
+      scrubCodeFromUrl();
+      show(
+        `<p>This authorization code was already exchanged in this browser session.</p>
+         <p class="muted">Start again from the demo home page (do not reload callback).</p>`,
+      );
     } else {
       const raw = sessionStorage.getItem(PKCE_KEY);
       let pkce;
@@ -92,15 +105,22 @@
       }
 
       if (!pkce || !pkce.verifier) {
+        scrubCodeFromUrl();
         show(
           `<p>Authorization code received, but the PKCE verifier is missing from this browser session.</p>
            <p class="muted">Start again from the demo home page in the same browser (sessionStorage).</p>
            <pre>code=${esc(maskSecret(code))}\nstate=${esc(state)}</pre>`,
         );
       } else if (pkce.state && state && pkce.state !== state) {
+        scrubCodeFromUrl();
         show(`<p>State mismatch — aborting token exchange.</p>`);
         sessionStorage.removeItem(PKCE_KEY);
       } else {
+        // Claim before fetch so a second load cannot double-exchange the same code.
+        sessionStorage.setItem(EXCHANGE_KEY, code);
+        sessionStorage.removeItem(PKCE_KEY);
+        scrubCodeFromUrl();
+
         const body = new URLSearchParams({
           grant_type: 'authorization_code',
           code,
@@ -116,12 +136,17 @@
             body,
           });
           const json = await res.json().catch(() => ({}));
-          sessionStorage.removeItem(PKCE_KEY);
 
           if (!res.ok) {
+            const hint =
+              json.error === 'invalid_grant' &&
+              String(json.error_description || '').includes('invalid code')
+                ? `<p class="muted">This usually means the code was already used, expired, or this page was reloaded. Start a fresh authorize from the home page — do not reuse the callback URL.</p>`
+                : '';
             show(
               `<p>Token exchange failed (HTTP ${res.status}).</p>
                <pre>${esc(JSON.stringify(json, null, 2))}</pre>
+               ${hint}
                <pre>code=${esc(maskSecret(code))}\nstate=${esc(state)}</pre>`,
             );
           } else {
