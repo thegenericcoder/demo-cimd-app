@@ -40,6 +40,16 @@
       return c.slice(0, 4) + mid + c.slice(-4);
     }
 
+    function b64url(bytes) {
+      let s = '';
+      for (const b of bytes) s += String.fromCharCode(b);
+      return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function b64urlJson(obj) {
+      return b64url(new TextEncoder().encode(JSON.stringify(obj)));
+    }
+
     /** Decode JWT payload claims (demo only — signature is not verified). */
     function decodeJwtClaims(token) {
       if (!token || token.split('.').length < 2) return null;
@@ -71,6 +81,37 @@
       if (!clean.searchParams.has('code')) return;
       clean.searchParams.delete('code');
       window.history.replaceState({}, '', clean.toString());
+    }
+
+    /** RFC 9449 DPoP proof for the token endpoint (demo only). */
+    async function buildDpopProof(privateJwk, htm, htu) {
+      const publicJwk = {
+        kty: privateJwk.kty,
+        crv: privateJwk.crv,
+        x: privateJwk.x,
+        y: privateJwk.y,
+      };
+      const key = await crypto.subtle.importKey(
+        'jwk',
+        privateJwk,
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        false,
+        ['sign'],
+      );
+      const header = { typ: 'dpop+jwt', alg: 'ES256', jwk: publicJwk };
+      const payload = {
+        jti: b64url(crypto.getRandomValues(new Uint8Array(16))),
+        htm,
+        htu,
+        iat: Math.floor(Date.now() / 1000),
+      };
+      const signingInput = `${b64urlJson(header)}.${b64urlJson(payload)}`;
+      const sig = await crypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        key,
+        new TextEncoder().encode(signingInput),
+      );
+      return `${signingInput}.${b64url(new Uint8Array(sig))}`;
     }
 
     const params = new URLSearchParams(window.location.search);
@@ -115,12 +156,20 @@
         scrubCodeFromUrl();
         show(`<p>State mismatch — aborting token exchange.</p>`);
         sessionStorage.removeItem(PKCE_KEY);
+      } else if (!pkce.dpopPrivateJwk) {
+        scrubCodeFromUrl();
+        sessionStorage.removeItem(PKCE_KEY);
+        show(
+          `<p>DPoP key missing from this browser session.</p>
+           <p class="muted">Start again from the demo home page (DPoP-bound clients need a proof on token exchange).</p>`,
+        );
       } else {
         // Claim before fetch so a second load cannot double-exchange the same code.
         sessionStorage.setItem(EXCHANGE_KEY, code);
         sessionStorage.removeItem(PKCE_KEY);
         scrubCodeFromUrl();
 
+        const tokenUrl = pkce.tokenUrl || `${pkce.issuer}/token-srv/token`;
         const body = new URLSearchParams({
           grant_type: 'authorization_code',
           code,
@@ -130,9 +179,13 @@
         });
 
         try {
-          const res = await fetch(`${pkce.issuer}/token-srv/token`, {
+          const dpop = await buildDpopProof(pkce.dpopPrivateJwk, 'POST', tokenUrl);
+          const res = await fetch(tokenUrl, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              DPoP: dpop,
+            },
             body,
           });
           const json = await res.json().catch(() => ({}));
@@ -142,7 +195,10 @@
               json.error === 'invalid_grant' &&
               String(json.error_description || '').includes('invalid code')
                 ? `<p class="muted">This usually means the code was already used, expired, or this page was reloaded. Start a fresh authorize from the home page — do not reuse the callback URL.</p>`
-                : '';
+                : String(json.code || '').includes('TOKN10053') ||
+                    String(json.error_description || '').toLowerCase().includes('dpop')
+                  ? `<p class="muted">DPoP proof was required or rejected. Confirm the tenant DPoP flag is on and <code>client.json</code> has <code>dpop_bound_access_tokens: true</code>.</p>`
+                  : '';
             show(
               `<p>Token exchange failed (HTTP ${res.status}).</p>
                <pre>${esc(JSON.stringify(json, null, 2))}</pre>
@@ -160,7 +216,7 @@ id_token=${esc(maskSecret(json.id_token || ''))}
 refresh_token=${esc(json.refresh_token ? maskSecret(json.refresh_token) : '(none)')}</pre>
                ${claimsBlock('ID token claims', json.id_token)}
                ${claimsBlock('Access token claims', json.access_token)}
-               <p class="muted">JWT payloads are decoded in the browser for the demo; signatures are not verified.</p>`,
+               <p class="muted">JWT payloads are decoded in the browser for the demo; signatures are not verified. Refresh token still needs policy <code>publicClientRefreshTokens: dpopOnly</code> (or <code>allowed</code>).</p>`,
             );
           }
         } catch (e) {

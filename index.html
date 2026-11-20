@@ -68,8 +68,10 @@
 
   <h2>Authorization code (PKCE)</h2>
   <p class="muted">
-    Happy path: <code>/client.json</code> (<code>token_endpoint_auth_method: none</code>).
-    Failure path: <code>/invalid/client.json</code> (<code>client_id</code> ≠ URL).
+    Happy path: <code>/client.json</code> (public + PKCE + DPoP-bound, requests
+    <code>offline_access</code>). Failure path: <code>/invalid/client.json</code>
+    (<code>client_id</code> ≠ URL). Policy needs
+    <code>publicClientRefreshTokens: dpopOnly</code> (or <code>allowed</code>) for a refresh token.
   </p>
   <div class="actions">
     <button type="button" class="primary" id="start-ok">Start authorize</button>
@@ -141,8 +143,19 @@
       return { verifier, challenge: b64url(new Uint8Array(digest)) };
     }
 
+    /** Ephemeral P-256 key for DPoP proofs on the token request (demo only). */
+    async function createDpopKeyJwk() {
+      const keyPair = await crypto.subtle.generateKey(
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        true,
+        ['sign', 'verify'],
+      );
+      return crypto.subtle.exportKey('jwk', keyPair.privateKey);
+    }
+
     async function startAuthorize(clientId) {
       const { verifier, challenge } = await pkceChallenge();
+      const dpopPrivateJwk = await createDpopKeyJwk();
       sessionStorage.setItem(
         PKCE_KEY,
         JSON.stringify({
@@ -151,6 +164,8 @@
           clientId,
           redirectUri: REDIRECT_URI,
           issuer: ISSUER,
+          tokenUrl: TOKEN_URL,
+          dpopPrivateJwk,
         }),
       );
 
@@ -158,7 +173,7 @@
       authz.searchParams.set('client_id', clientId);
       authz.searchParams.set('response_type', 'code');
       authz.searchParams.set('redirect_uri', REDIRECT_URI);
-      authz.searchParams.set('scope', 'openid profile email');
+      authz.searchParams.set('scope', 'openid profile email offline_access');
       authz.searchParams.set('code_challenge', challenge);
       authz.searchParams.set('code_challenge_method', 'S256');
       authz.searchParams.set('state', STATE);
