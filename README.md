@@ -1,7 +1,7 @@
 # CIMD demo app
 
 Static helper for demoing **Client ID Metadata Document (CIMD)** against
-[kube-nightlybuild-dev](https://kube-nightlybuild-dev.cidaas.de/trust-desk).
+[automation-test](https://automation-test.dev.cidaas.eu/trust-desk).
 
 Hosted on **GitHub Pages** (no ngrok, no Node server at runtime):
 
@@ -17,7 +17,7 @@ Hosted on **GitHub Pages** (no ngrok, no Node server at runtime):
 | [/cc/jwks.json](https://thegenericcoder.github.io/demo-cimd-app/cc/jwks.json) | Public JWKS for the CC demo client |
 | [/cc/private-jwk.demo.json](https://thegenericcoder.github.io/demo-cimd-app/cc/private-jwk.demo.json) | **Demo-only** private JWK (not for production) |
 
-`resolve-preview` is **not** used — validation is a real authorize against nightly.
+`resolve-preview` is **not** used — validation is a real authorize against automation.
 
 ---
 
@@ -63,7 +63,7 @@ curl -s "https://thegenericcoder.github.io/demo-cimd-app/client.json" | jq .
 
 ### 2. Trust Desk host rule
 
-1. Open [Trust Desk](https://kube-nightlybuild-dev.cidaas.de/trust-desk) → **Integrations → App Management Policies → CIMD**
+1. Open [Trust Desk](https://automation-test.dev.cidaas.eu/trust-desk) → **Integrations → App Management Policies → CIMD**
 2. **Add rule**
    - **Host:** `thegenericcoder.github.io`
    - **Path prefix:** `/demo-cimd-app/`
@@ -97,7 +97,7 @@ This shows CIMD rejecting a bad document without needing a second Trust Desk rul
 
 ### 4. Complete login + token exchange
 
-1. Sign in with a nightly test user.
+1. Sign in with an automation test user.
 2. Browser returns to `callback.html`.
 3. The page exchanges the code at `/token-srv/token` using the PKCE verifier stored in `sessionStorage` (same browser tab/session as **Start authorize**).
 4. Success UI shows masked tokens plus **decoded JWT claims** for `id_token` and `access_token` (payload only; signature not verified). Full token strings stay masked.
