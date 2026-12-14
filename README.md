@@ -25,14 +25,14 @@ Hosted on **GitHub Pages** (no ngrok, no Node server at runtime):
 
 Repo: [thegenericcoder/demo-cimd-app](https://github.com/thegenericcoder/demo-cimd-app)
 
-1. Push `main` with `index.html`, `client.json`, `callback.html`, and the `cc/` folder at the repo root.
-2. GitHub → **Settings → Pages**
-   - **Source:** Deploy from a branch
-   - **Branch:** `main` / `/ (root)`
-   - Save
-3. Wait until the site is live at  
+Deploy is a **manual** GitHub Actions job. Only `automation` and `kubenightly` are allowed.
+
+1. Push the static files on `automation` or `kubenightly` (`index.html`, `client.json`, `callback.html`, `cc/`, etc. at repo root).
+2. One-time: GitHub → **Settings → Pages** → **Source:** GitHub Actions → Save.
+3. **Actions** → **Deploy GitHub Pages** → **Run workflow** → pick `automation` or `kubenightly` → Run.
+4. Wait until the site is live at  
    `https://thegenericcoder.github.io/demo-cimd-app/`
-4. Confirm metadata headers:
+5. Confirm metadata headers:
 
 ```bash
 curl -sI "https://thegenericcoder.github.io/demo-cimd-app/client.json"

@@ -63,7 +63,7 @@
 <body>
   <h1>CIMD demo</h1>
   <p>
-    Static metadata host for Client ID Metadata Document demos against cidaas kubenightly.
+    Static metadata host for Client ID Metadata Document demos against cidaas automation.
   </p>
 
   <h2>Authorization code (PKCE)</h2>
@@ -92,7 +92,7 @@
   <div id="cc-out" class="muted"></div>
 
   <script type="module">
-    const ISSUER = 'https://kube-nightlybuild-dev.cidaas.de';
+    const ISSUER = 'https://automation-test.dev.cidaas.eu';
     const TOKEN_URL = `${ISSUER}/token-srv/token`;
     const REDIRECT_URI = 'https://thegenericcoder.github.io/demo-cimd-app/callback.html';
     const PKCE_KEY = 'cimd-demo-pkce';
